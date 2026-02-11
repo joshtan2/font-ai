@@ -60,6 +60,9 @@ print(f"Found {existing_serif} existing serif TTF fonts")
 
 # Setup Chrome
 chrome_options = webdriver.ChromeOptions()
+chrome_options.add_argument("--headless=new")  # Run headless for better performance
+chrome_options.add_argument("--disable-gpu")
+chrome_options.add_argument("--no-sandbox")
 # Use Chrome's default Downloads folder, then we'll move files
 chrome_download_dir = Path(os.path.expanduser("~")) / "Downloads"
 prefs = {
@@ -243,11 +246,13 @@ try:
             print("No more fonts found")
             break
         
-        for link in links:
+        # Extract URLs first to avoid stale element errors
+        font_urls = [link.get_attribute('href') for link in links]
+        
+        for font_url in font_urls:
             if downloaded >= TARGET_FONTS_PER_CATEGORY:
                 break
             
-            font_url = link.get_attribute('href')
             if font_url in progress['sans_serif']:
                 continue
             
@@ -285,11 +290,13 @@ try:
         if not links:
             break
         
-        for link in links:
+        # Extract URLs first to avoid stale element errors
+        font_urls = [link.get_attribute('href') for link in links]
+        
+        for font_url in font_urls:
             if downloaded >= TARGET_FONTS_PER_CATEGORY:
                 break
             
-            font_url = link.get_attribute('href')
             if font_url in progress['serif']:
                 continue
             

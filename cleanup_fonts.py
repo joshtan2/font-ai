@@ -12,17 +12,41 @@ SERIF_DIR = BASE_DIR / "fonts" / "serif"
 def is_regular_font(filename):
     """Check if font is regular variant"""
     filename_lower = filename.lower()
+    base_name = filename_lower.replace('.ttf', '').replace('.otf', '')
     
-    skip_words = [
+    # Skip if contains variant indicators or demo versions
+    skip_patterns = [
         'bold', 'italic', 'light', 'thin', 'black', 'heavy',
         'medium', 'semi', 'extra', 'ultra', 'condensed', 'expanded',
-        'oblique', 'slanted', '-i.', '-b.', '-bi.', '-it.',
-        '_bold', '_italic', '_light', '_thin', 'demi'
+        'oblique', 'slanted', 'demi', 'narrow', 'wide', 'compressed',
+        '-i.', '-b.', '-bi.', '-it.', '-i_', '-b_',
+        '_bold', '_italic', '_light', '_thin', '_black', '_heavy',
+        '_medium', '_semi', '_extra', '_ultra', '_narrow',
+        'ital', 'obl', 'demo', 'trial', 'outline',
+        # Abbreviations used in font names
+        ' bd.', ' bd ', '_bd.', '_bd_', '-bd.', '-bd-',  # Bold
+        ' it.', ' it ', '_it.', '_it_', '-it.', '-it-',  # Italic
+        ' lt.', ' lt ', '_lt.', '_lt_', '-lt.', '-lt-',  # Light
+        ' eb.', ' eb ', '_eb.', '_eb_', '-eb.', '-eb-',  # Extra Bold
+        ' sb.', ' sb ', '_sb.', '_sb_', '-sb.', '-sb-',  # Semi Bold
+        ' th.', ' th ', '_th.', '_th_', '-th.', '-th-',  # Thin
+        ' md.', ' md ', '_md.', '_md_', '-md.', '-md-',  # Medium
+        ' bl.', ' bl ', '_bl.', '_bl_', '-bl.', '-bl-',  # Black
+        ' rg it', ' rg_it', '-rg_it', '-rg-it'  # Regular Italic combos
     ]
     
-    for word in skip_words:
-        if word in filename_lower:
+    # Check for variant patterns
+    for pattern in skip_patterns:
+        if pattern in base_name:
             return False
+    
+    # Additional check: if filename contains "regular" but also has variant words after it
+    # This catches cases like "Font-RegularItalic" or "Font-Regular-Bold"
+    if 'regular' in base_name:
+        parts_after_regular = base_name.split('regular', 1)[1] if 'regular' in base_name else ''
+        for pattern in skip_patterns:
+            if pattern in parts_after_regular:
+                return False
     
     return True
 
