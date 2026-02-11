@@ -32,3 +32,4 @@ model/training_data/
 dataset/
 dataset/sans-serif/
 model/test_data/
+model/inference_output/
