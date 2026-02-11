@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 # Setup paths
-BASE_DIR = Path(__file__).parent
+BASE_DIR = Path(__file__).parent.parent
 TEMP_DIR = BASE_DIR / "fonts" / "temp"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 

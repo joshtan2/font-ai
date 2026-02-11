@@ -25,7 +25,7 @@ TARGET_FONTS = 2000
 DELAY_BETWEEN_DOWNLOADS = 2
 
 # Paths
-BASE_DIR = Path(__file__).parent
+BASE_DIR = Path(__file__).parent.parent
 DOWNLOADS_DIR = BASE_DIR / "fonts"
 SERIF_DIR = DOWNLOADS_DIR / "serif"
 SANS_SERIF_DIR = DOWNLOADS_DIR / "sans-serif"

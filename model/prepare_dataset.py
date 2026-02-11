@@ -3,22 +3,36 @@ Prepare extracted glyphs for FontDiffuser training.
 
 Organizes character PNGs into ContentImage/ (reference chars) and 
 TargetImage/{font}/ (all chars per font) structure expected by FontDiffuser.
+Supports train/test splitting to hold out fonts for evaluation.
+
+Output structure:
+    training_data/{category}/train/ContentImage/   <- Arial reference chars
+    training_data/{category}/train/TargetImage/     <- training fonts
+    test_data/{category}/ContentImage/              <- same Arial reference chars
+    test_data/{category}/TargetImage/               <- held-out test fonts
 
 Usage:
+    # Prepare sans-serif with 7% test split (default)
+    python prepare_dataset.py --category sans-serif --overwrite
+    
+    # Custom test split (10%)
+    python prepare_dataset.py --category sans-serif --test-split 0.10 --overwrite
+    
+    # No test split (all fonts for training)
+    python prepare_dataset.py --category sans-serif --no-test-split --overwrite
+    
     # Quick test with 50 fonts per category
     python prepare_dataset.py --quick-test
     
     # Use specific font for reference (e.g., Arial)
     python prepare_dataset.py --category both --reference-font "C:/Windows/Fonts/Arial.ttf"
     
-    # Prepare all fonts with auto-selected reference
-    python prepare_dataset.py --category both
-    
     # Force regenerate (overwrites existing)
     python prepare_dataset.py --category both --overwrite
 """
 
 import argparse
+import random
 import shutil
 from pathlib import Path
 from tqdm import tqdm
@@ -245,19 +259,32 @@ def create_target_images(dataset_dir: Path, fonts: List[Path],
     
     return processed, skipped
 
-def prepare_category(category: str, limit: int = None, overwrite: bool = False, reference_font_path: str = None):
+def prepare_category(category: str, limit: int = None, overwrite: bool = False, 
+                     reference_font_path: str = None, test_split: float = 0.07, 
+                     seed: int = 42, test_only: bool = False):
     """
-    Prepare training data for one category.
+    Prepare training and test data for one category.
+    
+    Splits fonts into train/test sets. Training data goes to:
+        training_data/{category}/train/ContentImage/
+        training_data/{category}/train/TargetImage/
+    Test data goes to:
+        test_data/{category}/ContentImage/
+        test_data/{category}/TargetImage/
     
     Args:
         category: 'serif' or 'sans-serif'
         limit: Maximum number of fonts to process (None = all)
         overwrite: If True, regenerate existing data
         reference_font_path: Path to custom font file for reference characters (e.g., Arial.ttf)
+        test_split: Fraction of fonts to hold out for testing (0.0 = no split)
+        seed: Random seed for reproducible train/test splits
+        test_only: If True, only generate test data (uses existing training fonts to determine split)
     """
     base_dir = Path(__file__).parent
     dataset_dir = base_dir / "dataset" / category
-    output_dir = base_dir / "training_data" / category
+    train_output_dir = base_dir / "training_data" / category / "train"
+    test_output_dir = base_dir / "test_data" / category
     
     if not dataset_dir.exists():
         print(f"Error: Dataset directory not found: {dataset_dir}")
@@ -268,7 +295,7 @@ def prepare_category(category: str, limit: int = None, overwrite: bool = False, 
     print(f"{'='*60}")
     
     # Get list of font directories
-    font_dirs = [d for d in dataset_dir.iterdir() if d.is_dir()]
+    font_dirs = sorted([d for d in dataset_dir.iterdir() if d.is_dir()])
     print(f"Found {len(font_dirs)} fonts in {category}")
     
     # Apply limit if specified
@@ -276,53 +303,135 @@ def prepare_category(category: str, limit: int = None, overwrite: bool = False, 
         font_dirs = font_dirs[:limit]
         print(f"Limited to {len(font_dirs)} fonts")
     
-    # Use reference font (default: Arial for neutral, generic style)
+    # Split into train/test
+    if test_split > 0:
+        # Check if training data already exists (for --test-only mode)
+        existing_train_target = train_output_dir / "TargetImage"
+        if test_only and existing_train_target.exists():
+            # Determine test fonts by excluding fonts already in training
+            existing_train_names = {d.name for d in existing_train_target.iterdir() if d.is_dir()}
+            train_fonts = [d for d in font_dirs if d.name in existing_train_names]
+            test_fonts = [d for d in font_dirs if d.name not in existing_train_names]
+            print(f"\nTest-only mode (using existing training data):")
+            print(f"  Existing training fonts: {len(train_fonts)}")
+            print(f"  Test fonts (held out): {len(test_fonts)}")
+            if not test_fonts:
+                # All fonts are in training — use seed-based split to pick test fonts
+                print("  All dataset fonts are in training. Using seed-based split...")
+                rng = random.Random(seed)
+                shuffled = font_dirs.copy()
+                rng.shuffle(shuffled)
+                n_test = max(1, int(len(shuffled) * test_split))
+                test_fonts = sorted(shuffled[:n_test], key=lambda p: p.name)
+                print(f"  Selected {len(test_fonts)} fonts for testing")
+        else:
+            rng = random.Random(seed)
+            shuffled = font_dirs.copy()
+            rng.shuffle(shuffled)
+            n_test = max(1, int(len(shuffled) * test_split))
+            test_fonts = sorted(shuffled[:n_test], key=lambda p: p.name)
+            train_fonts = sorted(shuffled[n_test:], key=lambda p: p.name)
+            print(f"\nTrain/test split (seed={seed}, split={test_split}):")
+            print(f"  Training fonts: {len(train_fonts)}")
+            print(f"  Test fonts: {len(test_fonts)}")
+        print(f"  Test font names: {[f.name for f in test_fonts]}")
+    else:
+        train_fonts = font_dirs
+        test_fonts = []
+        print(f"\nNo test split — all {len(train_fonts)} fonts used for training")
+    
+    # Clean existing output if overwriting
+    if overwrite:
+        if test_only:
+            # Only clean test data
+            if test_output_dir.exists():
+                print(f"  Removing existing test data: {test_output_dir}")
+                shutil.rmtree(test_output_dir)
+        else:
+            for d in [train_output_dir, test_output_dir]:
+                if d.exists():
+                    print(f"  Removing existing: {d}")
+                    shutil.rmtree(d)
+    
+    # Resolve reference font
     if reference_font_path:
         print(f"\nUsing reference font: {reference_font_path}")
         reference_font = Path(reference_font_path)
         if not reference_font.exists():
             print(f"Error: Reference font not found: {reference_font_path}")
             print("Falling back to dataset font...")
-            reference_font = find_best_reference_font(dataset_dir, font_dirs)
+            reference_font = find_best_reference_font(dataset_dir, train_fonts)
     else:
         print("\nFinding best reference font from dataset...")
-        reference_font = find_best_reference_font(dataset_dir, font_dirs)
+        reference_font = find_best_reference_font(dataset_dir, train_fonts)
     
-    # Create ContentImage/ directory
-    print("\nCreating ContentImage/...")
-    content_dir = output_dir / "ContentImage"
-    created = create_content_images(reference_font, content_dir)
-    
-    # Check if we rendered or copied
-    if reference_font.suffix.lower() in ['.ttf', '.otf']:
-        print(f"Rendered {created} reference characters from {reference_font.name}")
+    # --- Training data ---
+    if not test_only:
+        print(f"\n--- Training Data ---")
+        
+        # Create train ContentImage/
+        print("Creating train ContentImage/...")
+        train_content_dir = train_output_dir / "ContentImage"
+        created = create_content_images(reference_font, train_content_dir)
+        if reference_font.suffix.lower() in ['.ttf', '.otf']:
+            print(f"Rendered {created} reference characters from {reference_font.name}")
+        else:
+            print(f"Copied {created} reference characters from dataset font")
+        
+        # Create train TargetImage/
+        print("Creating train TargetImage/...")
+        train_target_dir = train_output_dir / "TargetImage"
+        processed, skipped = create_target_images(dataset_dir, train_fonts, 
+                                                  train_target_dir, overwrite)
+        print(f"  Fonts processed: {processed}, skipped: {skipped}")
     else:
-        print(f"Copied {created} reference characters from dataset font")
+        print(f"\n--- Skipping training data (--test-only) ---")
+        train_content_dir = train_output_dir / "ContentImage"
+        train_target_dir = train_output_dir / "TargetImage"
     
-    # Create TargetImage/ directories
-    print("\nCreating TargetImage/...")
-    target_dir = output_dir / "TargetImage"
-    processed, skipped = create_target_images(dataset_dir, font_dirs, 
-                                              target_dir, overwrite)
+    # --- Test data ---
+    if test_fonts:
+        print(f"\n--- Test Data ---")
+        
+        # Create test ContentImage/ (same Arial references)
+        print("Creating test ContentImage/...")
+        test_content_dir = test_output_dir / "ContentImage"
+        test_created = create_content_images(reference_font, test_content_dir)
+        print(f"  {test_created} reference characters")
+        
+        # Create test TargetImage/
+        print("Creating test TargetImage/...")
+        test_target_dir = test_output_dir / "TargetImage"
+        test_processed, test_skipped = create_target_images(dataset_dir, test_fonts,
+                                                             test_target_dir, overwrite)
+        print(f"  Fonts processed: {test_processed}, skipped: {test_skipped}")
     
-    print(f"\nResults:")
-    print(f"  Fonts processed: {processed}")
-    print(f"  Fonts skipped: {skipped}")
-    print(f"  Output directory: {output_dir}")
+    # --- Summary ---
+    print(f"\n{'='*60}")
+    print(f"Summary for {category}:")
+    print(f"{'='*60}")
     
-    # Verify output
-    content_files = list(content_dir.glob("*.png"))
-    target_fonts = list(target_dir.iterdir())
+    if train_content_dir.exists() and train_target_dir.exists():
+        train_content_files = list(train_content_dir.glob("*.png"))
+        train_target_fonts = [d for d in train_target_dir.iterdir() if d.is_dir()]
+        print(f"  Training:")
+        print(f"    ContentImage files: {len(train_content_files)}")
+        print(f"    TargetImage fonts:  {len(train_target_fonts)}")
+        print(f"    Output: {train_output_dir}")
     
-    print(f"\nVerification:")
-    print(f"  ContentImage files: {len(content_files)}")
-    print(f"  TargetImage fonts: {len(target_fonts)}")
+    if test_fonts:
+        test_content_files = list(test_content_dir.glob("*.png"))
+        test_target_fonts = [d for d in test_target_dir.iterdir() if d.is_dir()] if test_target_dir.exists() else []
+        print(f"  Testing:")
+        print(f"    ContentImage files: {len(test_content_files)}")
+        print(f"    TargetImage fonts:  {len(test_target_fonts)}")
+        print(f"    Output: {test_output_dir}")
     
     # Sample check
-    if target_fonts:
-        sample_font = target_fonts[0]
+    if train_target_fonts:
+        sample_font = train_target_fonts[0]
         sample_files = list(sample_font.glob("*.png"))
-        print(f"  Sample font '{sample_font.name}': {len(sample_files)} characters")
+        print(f"  Sample train font '{sample_font.name}': {len(sample_files)} characters")
 
 def main():
     parser = argparse.ArgumentParser(
@@ -356,6 +465,28 @@ def main():
         default="C:/Windows/Fonts/arial.ttf",
         help="Path to font file for reference characters (default: Arial for neutral style)"
     )
+    parser.add_argument(
+        "--test-split",
+        type=float,
+        default=0.07,
+        help="Fraction of fonts to hold out for testing (default: 0.07 = 7%%)"
+    )
+    parser.add_argument(
+        "--no-test-split",
+        action="store_true",
+        help="Disable test split — use all fonts for training"
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed for reproducible train/test splits (default: 42)"
+    )
+    parser.add_argument(
+        "--test-only",
+        action="store_true",
+        help="Only generate test data without modifying existing training data"
+    )
     
     args = parser.parse_args()
     
@@ -365,12 +496,17 @@ def main():
         limit = 50
         print("Quick test mode: processing 50 fonts per category")
     
+    # Determine test split
+    test_split = 0.0 if args.no_test_split else args.test_split
+    
     # Process categories
     categories = ["serif", "sans-serif"] if args.category == "both" else [args.category]
     
     for category in categories:
         prepare_category(category, limit=limit, overwrite=args.overwrite, 
-                        reference_font_path=args.reference_font)
+                        reference_font_path=args.reference_font,
+                        test_split=test_split, seed=args.seed,
+                        test_only=args.test_only)
     
     print(f"\n{'='*60}")
     print("Dataset preparation complete!")
