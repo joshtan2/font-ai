@@ -21,7 +21,7 @@ CATEGORY_MAP = {
     "sans-serif": 501,
     "serif": 502
 }
-TARGET_FONTS = 2000
+TARGET_FONTS = 1100
 DELAY_BETWEEN_DOWNLOADS = 2
 
 # Paths

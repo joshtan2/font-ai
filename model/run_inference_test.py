@@ -36,16 +36,15 @@ from src import (FontDiffuserDPMPipeline,
 # === Configuration ===
 TEST_DATA_DIR = Path(__file__).parent / "test_data" / "sans-serif"
 OUTPUT_BASE = Path(__file__).parent / "inference_output"
-CKPT_BASE = FONTDIFFUSER_DIR / "outputs" / "font-ai" / "sans-serif_phase1"
+CKPT_BASE = FONTDIFFUSER_DIR / "outputs" / "font-ai" / "sans-serif_phase1_v3"
 
-# Test fonts (held out from training)
-TEST_FONTS = [
-    "Roboto-Regular",
-    "Impact",
-    "Gidole-Regular",
-    "YanoneKaffeesatz-Regular",
-    "LinBiolinum_R",
-]
+# Test fonts — auto-discovered from test_data, or override with a subset
+TEST_FONTS = sorted([
+    d.name for d in (TEST_DATA_DIR / "TargetImage").iterdir() if d.is_dir()
+])
+
+# Use a representative sample if there are many test fonts
+MAX_TEST_FONTS = 3  # Set to None to test all
 
 # Characters to generate — a mix of uppercase, lowercase, digits
 TEST_CHARS = [
@@ -101,7 +100,7 @@ def build_args(ckpt_dir: str):
         "--channel_attn=True",
         "--content_start_channel=64",
         "--style_start_channel=64",
-        "--num_inference_steps=20",
+        "--num_inference_steps=50",
         "--guidance_scale=7.5",
         "--seed=42",
     ])
@@ -186,8 +185,8 @@ def save_image(image, save_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Batch inference test")
-    parser.add_argument("--ckpt_step", type=int, default=10000,
-                        help="Checkpoint step to use (default: 10000)")
+    parser.add_argument("--ckpt_step", type=int, default=6000,
+                        help="Checkpoint step to use (default: 6000)")
     cli_args = parser.parse_args()
 
     ckpt_dir = CKPT_BASE / f"global_step_{cli_args.ckpt_step}"
@@ -206,18 +205,25 @@ def main():
         set_seed(42)
         pipe = load_pipeline(args)
 
+        # Select fonts to test
+        fonts_to_test = TEST_FONTS
+        if MAX_TEST_FONTS and len(fonts_to_test) > MAX_TEST_FONTS:
+            import random
+            random.seed(42)
+            fonts_to_test = sorted(random.sample(fonts_to_test, MAX_TEST_FONTS))
+
         print(f"\n=== FontDiffuser Inference Test ===")
         print(f"Checkpoint: {ckpt_dir.name}")
         print(f"Style reference: '{STYLE_CHAR}' from each test font")
-        print(f"Test fonts: {len(TEST_FONTS)}")
+        print(f"Test fonts: {len(fonts_to_test)} (of {len(TEST_FONTS)} available)")
         print(f"Chars per font: {len(TEST_CHARS)}")
-        print(f"Total samples: {len(TEST_FONTS) * len(TEST_CHARS)}")
+        print(f"Total samples: {len(fonts_to_test) * len(TEST_CHARS)}")
 
         total = 0
         success = 0
         start_time = time.time()
 
-        for font in TEST_FONTS:
+        for font in fonts_to_test:
             print(f"\n--- Font: {font} ---")
             font_output = OUTPUT_BASE / f"step_{cli_args.ckpt_step}" / font
             font_output.mkdir(parents=True, exist_ok=True)

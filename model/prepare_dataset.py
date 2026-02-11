@@ -170,18 +170,77 @@ def find_best_reference_font(dataset_dir: Path, fonts: List[Path]) -> Path:
     print(f"Selected reference font: {best_font.name} ({best_count}/{unique_chars} unique chars)")
     return best_font
 
-def create_content_images(reference_source, output_dir: Path) -> int:
+def char_stem_to_char(stem: str) -> str:
+    """Convert a character filename stem back to the actual character.
+    
+    Examples:
+        'A' -> 'A'
+        'lower_a' -> 'a'
+        'U+0021' -> '!'
+        'q' -> 'q'  (standalone lowercase on Windows handled as-is)
+        '0' -> '0'
+    """
+    if stem.startswith('lower_') and len(stem) == 7:
+        return stem[6]  # lower_a -> 'a'
+    if stem.startswith('U+') and len(stem) == 6:
+        try:
+            return chr(int(stem[2:], 16))
+        except ValueError:
+            return None
+    if len(stem) == 1:
+        return stem
+    return None  # Unknown format
+
+
+def collect_all_char_stems(target_dir: Path) -> set:
+    """Scan TargetImage fonts and collect all unique character stems.
+    
+    Returns set of character filename stems found across all fonts,
+    e.g. {'A', 'lower_a', 'U+0021', '0', 'N', ...}
+    """
+    stems = set()
+    if not target_dir.exists():
+        return stems
+    for font_dir in target_dir.iterdir():
+        if not font_dir.is_dir():
+            continue
+        for img_file in font_dir.glob("*.png"):
+            # Filename format: FontName+charStem.png
+            name = img_file.stem  # e.g. "A25-SQUANOVA+lower_a"
+            parts = name.split('+', 1)
+            if len(parts) == 2:
+                stems.add(parts[1])
+    return stems
+
+
+def create_content_images(reference_source, output_dir: Path, 
+                          target_dir: Path = None) -> int:
     """
     Create reference characters in ContentImage/ directory.
+    
+    Renders a content image for EVERY character found in TargetImage,
+    not just the reference characters. FontDiffuser needs a matching
+    ContentImage for each character in TargetImage.
     
     Args:
         reference_source: Either Path to font file (.ttf/.otf) or Path to font directory with PNGs
         output_dir: Path to ContentImage/ directory
+        target_dir: Path to TargetImage/ directory (to scan for all character stems)
         
     Returns:
         Number of characters created
     """
     output_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Determine which characters we need
+    if target_dir and target_dir.exists():
+        # Scan TargetImage to find ALL unique character stems
+        needed_stems = collect_all_char_stems(target_dir)
+        if not needed_stems:
+            # Fallback to reference chars only
+            needed_stems = {get_char_filename(c)[:-4] for c in set(REFERENCE_CHARS)}
+    else:
+        needed_stems = {get_char_filename(c)[:-4] for c in set(REFERENCE_CHARS)}
     
     copied = 0
     
@@ -189,24 +248,26 @@ def create_content_images(reference_source, output_dir: Path) -> int:
     if reference_source.is_file() and reference_source.suffix.lower() in ['.ttf', '.otf']:
         # Render characters from font file
         print(f"Rendering reference characters from: {reference_source.name}")
-        for char in set(REFERENCE_CHARS):
+        print(f"  Characters to render: {len(needed_stems)}")
+        for stem in sorted(needed_stems):
+            char = char_stem_to_char(stem)
+            if char is None:
+                continue
             try:
                 img = render_character(reference_source, char)
-                # Use get_char_filename to handle Windows case-insensitivity
-                filename = get_char_filename(char)[:-4]  # Remove .png extension
-                dst = output_dir / f"{filename}.png"
+                dst = output_dir / f"{stem}.png"
                 img.save(dst)
                 copied += 1
             except Exception as e:
-                print(f"Warning: Could not render '{char}': {e}")
+                # Silently skip chars the font can't render
+                pass
     else:
         # Copy from dataset directory
         print(f"Copying reference characters from: {reference_source.name}")
-        
-        for char in set(REFERENCE_CHARS):
-            src = reference_source / get_char_filename(char)
+        for stem in sorted(needed_stems):
+            src = reference_source / f"{stem}.png"
             if src.exists():
-                dst = output_dir / f"{char}.png"  # Output without lower_ prefix
+                dst = output_dir / f"{stem}.png"
                 shutil.copy2(src, dst)
                 copied += 1
     
@@ -369,21 +430,22 @@ def prepare_category(category: str, limit: int = None, overwrite: bool = False,
     if not test_only:
         print(f"\n--- Training Data ---")
         
-        # Create train ContentImage/
-        print("Creating train ContentImage/...")
-        train_content_dir = train_output_dir / "ContentImage"
-        created = create_content_images(reference_font, train_content_dir)
-        if reference_font.suffix.lower() in ['.ttf', '.otf']:
-            print(f"Rendered {created} reference characters from {reference_font.name}")
-        else:
-            print(f"Copied {created} reference characters from dataset font")
-        
-        # Create train TargetImage/
+        # Create train TargetImage/ FIRST (so we can scan it for all characters)
         print("Creating train TargetImage/...")
         train_target_dir = train_output_dir / "TargetImage"
         processed, skipped = create_target_images(dataset_dir, train_fonts, 
                                                   train_target_dir, overwrite)
         print(f"  Fonts processed: {processed}, skipped: {skipped}")
+        
+        # Create train ContentImage/ (renders ALL characters found in TargetImage)
+        print("Creating train ContentImage/...")
+        train_content_dir = train_output_dir / "ContentImage"
+        created = create_content_images(reference_font, train_content_dir, 
+                                        target_dir=train_target_dir)
+        if reference_font.suffix.lower() in ['.ttf', '.otf']:
+            print(f"Rendered {created} content images from {reference_font.name}")
+        else:
+            print(f"Copied {created} content images from dataset font")
     else:
         print(f"\n--- Skipping training data (--test-only) ---")
         train_content_dir = train_output_dir / "ContentImage"
@@ -393,18 +455,19 @@ def prepare_category(category: str, limit: int = None, overwrite: bool = False,
     if test_fonts:
         print(f"\n--- Test Data ---")
         
-        # Create test ContentImage/ (same Arial references)
-        print("Creating test ContentImage/...")
-        test_content_dir = test_output_dir / "ContentImage"
-        test_created = create_content_images(reference_font, test_content_dir)
-        print(f"  {test_created} reference characters")
-        
-        # Create test TargetImage/
+        # Create test TargetImage/ FIRST
         print("Creating test TargetImage/...")
         test_target_dir = test_output_dir / "TargetImage"
         test_processed, test_skipped = create_target_images(dataset_dir, test_fonts,
                                                              test_target_dir, overwrite)
         print(f"  Fonts processed: {test_processed}, skipped: {test_skipped}")
+        
+        # Create test ContentImage/ (same Arial, all characters)
+        print("Creating test ContentImage/...")
+        test_content_dir = test_output_dir / "ContentImage"
+        test_created = create_content_images(reference_font, test_content_dir,
+                                              target_dir=test_target_dir)
+        print(f"  {test_created} content images")
     
     # --- Summary ---
     print(f"\n{'='*60}")
