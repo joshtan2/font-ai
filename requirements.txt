@@ -1,2 +1,6 @@
+# Data Collection Dependencies
+# For font downloading from DaFont
+
 selenium==4.16.0
 webdriver-manager==4.0.1
+

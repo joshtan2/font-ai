@@ -27,3 +27,7 @@ download_progress.json
 Thumbs.db
 
 fonts/
+model/dataset/
+model/training_data/
+dataset/
+dataset/sans-serif/

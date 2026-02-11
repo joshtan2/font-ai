@@ -1,0 +1,23 @@
+# FontDiffuser Model Dependencies
+
+# Core ML libraries
+torch==1.13.1+cu117
+torchvision==0.14.1+cu117
+torchaudio==0.13.1
+
+# FontDiffuser dependencies
+transformers==4.33.1
+accelerate==0.23.0
+diffusers==0.22.0
+pyyaml
+opencv-python
+info-nce-pytorch
+kornia
+
+# Font processing
+fonttools
+Pillow
+
+# Utilities
+tqdm
+numpy
