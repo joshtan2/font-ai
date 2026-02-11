@@ -90,6 +90,12 @@ def render_character(font_path: Path, character: str, size: int = IMG_SIZE) -> I
     
     return img
 
+def get_char_filename(char):
+    """Get filename for character (handles lower_ prefix on Windows)"""
+    if char.islower():
+        return f"lower_{char}.png"
+    return f"{char}.png"
+
 def find_best_reference_font(dataset_dir: Path, fonts: List[Path]) -> Path:
     """
     Find font with best coverage of reference characters.
@@ -111,17 +117,17 @@ def find_best_reference_font(dataset_dir: Path, fonts: List[Path]) -> Path:
     lowercase_required = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm']
     
     for font_dir in fonts:
-        # Get actual filenames (case-sensitive) - Windows is case-insensitive for .exists()
-        actual_files = {f.stem for f in font_dir.glob("*.png")}
-        
-        # Count coverage for uppercase and lowercase separately (case-sensitive)
-        uppercase_count = sum(1 for char in uppercase_required if char in actual_files)
-        lowercase_count = sum(1 for char in lowercase_required if char in actual_files)
+        # Count coverage for uppercase and lowercase separately
+        uppercase_count = sum(1 for char in uppercase_required 
+                             if (font_dir / get_char_filename(char)).exists())
+        lowercase_count = sum(1 for char in lowercase_required 
+                             if (font_dir / get_char_filename(char)).exists())
         
         # Require at least 10/13 of each case
         if uppercase_count >= 10 and lowercase_count >= 10:
             # Count total reference chars
-            char_count = sum(1 for char in set(REFERENCE_CHARS) if char in actual_files)
+            char_count = sum(1 for char in set(REFERENCE_CHARS) 
+                            if (font_dir / get_char_filename(char)).exists())
             
             if char_count > best_count:
                 best_count = char_count
@@ -131,12 +137,14 @@ def find_best_reference_font(dataset_dir: Path, fonts: List[Path]) -> Path:
         # Fallback: try with lower requirements
         print("Warning: No font with 10+ uppercase AND lowercase. Trying lower threshold...")
         for font_dir in fonts:
-            actual_files = {f.stem for f in font_dir.glob("*.png")}
-            uppercase_count = sum(1 for char in uppercase_required if char in actual_files)
-            lowercase_count = sum(1 for char in lowercase_required if char in actual_files)
+            uppercase_count = sum(1 for char in uppercase_required 
+                                 if (font_dir / get_char_filename(char)).exists())
+            lowercase_count = sum(1 for char in lowercase_required 
+                                 if (font_dir / get_char_filename(char)).exists())
             
             if uppercase_count >= 5 and lowercase_count >= 5:
-                char_count = sum(1 for char in set(REFERENCE_CHARS) if char in actual_files)
+                char_count = sum(1 for char in set(REFERENCE_CHARS) 
+                                if (font_dir / get_char_filename(char)).exists())
                 if char_count > best_count:
                     best_count = char_count
                     best_font = font_dir
@@ -170,7 +178,9 @@ def create_content_images(reference_source, output_dir: Path) -> int:
         for char in set(REFERENCE_CHARS):
             try:
                 img = render_character(reference_source, char)
-                dst = output_dir / f"{char}.png"
+                # Use get_char_filename to handle Windows case-insensitivity
+                filename = get_char_filename(char)[:-4]  # Remove .png extension
+                dst = output_dir / f"{filename}.png"
                 img.save(dst)
                 copied += 1
             except Exception as e:
@@ -178,12 +188,11 @@ def create_content_images(reference_source, output_dir: Path) -> int:
     else:
         # Copy from dataset directory
         print(f"Copying reference characters from: {reference_source.name}")
-        actual_files = {f.stem: f for f in reference_source.glob("*.png")}
         
         for char in set(REFERENCE_CHARS):
-            if char in actual_files:
-                src = actual_files[char]
-                dst = output_dir / f"{char}.png"
+            src = reference_source / get_char_filename(char)
+            if src.exists():
+                dst = output_dir / f"{char}.png"  # Output without lower_ prefix
                 shutil.copy2(src, dst)
                 copied += 1
     
@@ -224,9 +233,11 @@ def create_target_images(dataset_dir: Path, fonts: List[Path],
         font_output_dir.mkdir(parents=True, exist_ok=True)
         
         # Copy all character images with FontDiffuser naming: fontname+char.png
+        # Keep lower_ prefix for lowercase to avoid Windows case collisions
+        # e.g. lower_m.png -> FontName+lower_m.png (distinct from FontName+M.png)
         char_files = list(font_dir.glob("*.png"))
         for char_file in char_files:
-            char = char_file.stem  # Character without .png
+            char = char_file.stem  # e.g. 'A', 'lower_m', 'U+0021'
             dst = font_output_dir / f"{font_name}+{char}.png"
             shutil.copy2(char_file, dst)
         
@@ -234,7 +245,7 @@ def create_target_images(dataset_dir: Path, fonts: List[Path],
     
     return processed, skipped
 
-def prepare_category(category: str, limit: int = None, overwrite: bool = False):
+def prepare_category(category: str, limit: int = None, overwrite: bool = False, reference_font_path: str = None):
     """
     Prepare training data for one category.
     
@@ -242,6 +253,7 @@ def prepare_category(category: str, limit: int = None, overwrite: bool = False):
         category: 'serif' or 'sans-serif'
         limit: Maximum number of fonts to process (None = all)
         overwrite: If True, regenerate existing data
+        reference_font_path: Path to custom font file for reference characters (e.g., Arial.ttf)
     """
     base_dir = Path(__file__).parent
     dataset_dir = base_dir / "dataset" / category
@@ -264,15 +276,28 @@ def prepare_category(category: str, limit: int = None, overwrite: bool = False):
         font_dirs = font_dirs[:limit]
         print(f"Limited to {len(font_dirs)} fonts")
     
-    # Find best font for reference characters
-    print("\nFinding best reference font...")
-    reference_font = find_best_reference_font(dataset_dir, font_dirs)
+    # Use reference font (default: Arial for neutral, generic style)
+    if reference_font_path:
+        print(f"\nUsing reference font: {reference_font_path}")
+        reference_font = Path(reference_font_path)
+        if not reference_font.exists():
+            print(f"Error: Reference font not found: {reference_font_path}")
+            print("Falling back to dataset font...")
+            reference_font = find_best_reference_font(dataset_dir, font_dirs)
+    else:
+        print("\nFinding best reference font from dataset...")
+        reference_font = find_best_reference_font(dataset_dir, font_dirs)
     
     # Create ContentImage/ directory
     print("\nCreating ContentImage/...")
     content_dir = output_dir / "ContentImage"
-    copied = create_content_images(reference_font, content_dir)
-    print(f"Copied {copied} reference characters to ContentImage/")
+    created = create_content_images(reference_font, content_dir)
+    
+    # Check if we rendered or copied
+    if reference_font.suffix.lower() in ['.ttf', '.otf']:
+        print(f"Rendered {created} reference characters from {reference_font.name}")
+    else:
+        print(f"Copied {created} reference characters from dataset font")
     
     # Create TargetImage/ directories
     print("\nCreating TargetImage/...")
@@ -325,6 +350,12 @@ def main():
         action="store_true",
         help="Regenerate existing training data"
     )
+    parser.add_argument(
+        "--reference-font",
+        type=str,
+        default="C:/Windows/Fonts/arial.ttf",
+        help="Path to font file for reference characters (default: Arial for neutral style)"
+    )
     
     args = parser.parse_args()
     
@@ -338,7 +369,8 @@ def main():
     categories = ["serif", "sans-serif"] if args.category == "both" else [args.category]
     
     for category in categories:
-        prepare_category(category, limit=limit, overwrite=args.overwrite)
+        prepare_category(category, limit=limit, overwrite=args.overwrite, 
+                        reference_font_path=args.reference_font)
     
     print(f"\n{'='*60}")
     print("Dataset preparation complete!")

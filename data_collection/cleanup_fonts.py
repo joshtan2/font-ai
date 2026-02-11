@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import re
 
-BASE_DIR = Path(__file__).parent
+BASE_DIR = Path(__file__).parent.parent
 SANS_SERIF_DIR = BASE_DIR / "fonts" / "sans-serif"
 SERIF_DIR = BASE_DIR / "fonts" / "serif"
 

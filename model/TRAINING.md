@@ -72,10 +72,11 @@ font-ai/
 python extract_glyphs.py --category both
 
 # Results:
-# - Sans-serif: 233 fonts extracted
-# - Serif: 150 fonts extracted
-# - Total: ~26,000 character images
+# - Sans-serif: 408 fonts extracted
+# - Serif: 312 fonts extracted  
+# - Total: ~65,000 character images (720 fonts × ~90 chars each)
 # - Output: model/dataset/{category}/{font_name}/{char}.png
+# - Lowercase files use "lower_" prefix (e.g., lower_a.png) for Windows compatibility
 # - Incremental: Skips already extracted fonts (uses --overwrite to regenerate)
 ```
 
@@ -85,11 +86,23 @@ python extract_glyphs.py --category both
 python prepare_dataset.py --quick-test
 
 # Results:
-# - ContentImage/: 29 reference chars (A-M, a-m, g, y, q)
+# - ContentImage/: 29 reference chars from Arial (neutral, clean reference)
 # - TargetImage/: 50 fonts × ~70 chars each
 # - Structure: TargetImage/{font_name}/{font_name}+{char}.png
 # - Quick test: 50 fonts per category (100 total)
+# - Arial is used by default for generic reference (can override with --reference-font)
 ```
+
+**KEY INSIGHT - ContentImage vs TargetImage**:
+- **ContentImage**: Generic reference characters (A-M, a-m, y, q, 0) from **Arial**
+  - Purpose: Neutral examples showing basic character shapes
+  - NOT style-specific - just clean letter forms
+  - Used as INPUT during training
+  
+- **TargetImage**: All characters from each unique font  
+  - Purpose: What the model learns to GENERATE
+  - Contains the actual font styles we want to learn
+  - Model learns: "Given generic Arial reference → generate this font's style"
 
 ### 3. Character Sets
 
@@ -432,13 +445,18 @@ When resuming in a new conversation:
 
 ## Dataset Statistics
 
-- **Total fonts collected**: 383 (233 sans-serif + 150 serif)
-- **Total character images extracted**: ~26,000
+- **Total fonts collected**: 720 (408 sans-serif + 312 serif)
+- **Total character images extracted**: ~65,000 (720 fonts × ~90 chars each)
 - **Quick test dataset**: 100 fonts (50 per category)
-- **Reference characters**: 29 per category
+- **Reference characters**: 29 (rendered from Arial for neutral style)
+  - Uppercase A-M (13)
+  - Lowercase a-m (13)
+  - Special: y, q, 0 (3)
 - **Target characters per font**: 56-70 (varies by font coverage)
 - **Image resolution**: 128×128 grayscale PNG
-- **Training data size**: ~50MB (quick test), ~500MB (full dataset)
+- **Training data size**: ~10MB (quick test), ~200MB (full dataset)
+- **ContentImage font**: Arial (Windows system font) - neutral reference
+- **TargetImage fonts**: Unique serif/sans-serif fonts from DaFont
 
 ## References
 
@@ -451,8 +469,38 @@ When resuming in a new conversation:
 
 **Last Command Executed**:
 ```powershell
-python prepare_dataset.py --quick-test
-# Successfully prepared 50 fonts per category for training
+# Extracted all 720 fonts with lowercase support (lower_ prefix for Windows)
+python extract_glyphs.py --category both --overwrite
+# Result: 408 sans-serif + 312 serif fonts → ~65,000 character images
+
+# Prepared PRODUCTION dataset with 200 fonts
+python prepare_dataset.py --limit 100 --overwrite
+# Result: 100 fonts per category (200 total)
+#   - Total character images: 12,798
+#   - Serif: 100 fonts with ~6,400 character images
+#   - Sans-serif: 100 fonts with ~6,400 character images
+#   - ContentImage: 29 Arial reference characters per category
+#   - TargetImage: 100 fonts × ~64 chars each per category
+
+# Created training scripts in FontDiffuser repository
+# - train_phase_1_custom.sh: 10K steps, ~3-4 hours
+# - train_phase_2_custom.sh: 3K steps, ~1-1.5 hours
 ```
 
-**Ready for**: Phase 1 training configuration and execution
+**Current Status**: ✅ Production dataset ready (200 fonts) + Training scripts configured
+- **Dataset**: 200 fonts (100 per category) with 12,798 character images
+- **ContentImage**: 29 Arial reference characters (neutral style)
+- **TargetImage**: 100 fonts per category with all characters
+- **Training configs**: Custom scripts created for Phase 1 & 2
+- **Expected training time**: ~5.5 hours total on RTX 4080
+
+**Next Steps (IN ORDER)**:
+1. ⏳ **Download scr.pth** from Google Drive/BaiduYun → place in `FontDiffuser/ckpt/`
+2. ⏳ **Configure accelerate** (one-time): `accelerate config` 
+3. ⏳ **Start Phase 1 training** (~3-4 hours): See TRAINING_GUIDE.md
+4. ⏳ **Start Phase 2 training** (~1-1.5 hours): After Phase 1 completes
+5. ⏳ **Test inference**: Generate characters from partial font
+
+**Ready for**: Downloading pre-trained weights and starting training
+
+**Full instructions**: See `C:\Users\Josh\Documents\Github\FontDiffuser\TRAINING_GUIDE.md`
