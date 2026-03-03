@@ -1,14 +1,19 @@
-"""Generate Arial content images for ALL characters needed by FontDiffuser training."""
+"""Generate reference font content images for ALL characters needed by FontDiffuser training."""
+import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 import string
+
+# Load repo-level config (reads ../.env if present)
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from config import REFERENCE_FONT, FONT_CATEGORY
 
 IMG_SIZE = 128
 BG = 255
 FG = 0
 
-font_path = "C:/Windows/Fonts/arial.ttf"
-out_dir = Path(r"C:\Users\Josh\Documents\Github\font-ai\model\training_data\sans-serif\train\ContentImage")
+font_path = REFERENCE_FONT
+out_dir = Path(__file__).parent / "training_data" / FONT_CATEGORY / "train" / "ContentImage"
 out_dir.mkdir(parents=True, exist_ok=True)
 
 # Build list of (character, filename) pairs

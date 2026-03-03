@@ -34,10 +34,15 @@ Usage:
 import argparse
 import random
 import shutil
+import sys
 from pathlib import Path
 from tqdm import tqdm
 from typing import Tuple, List
 from PIL import Image, ImageDraw, ImageFont
+
+# Load repo-level config (reads ../.env if present)
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from config import REFERENCE_FONT
 
 # Reference characters (29 total) - used for ContentImage/
 REFERENCE_CHARS = [
@@ -525,8 +530,8 @@ def main():
     parser.add_argument(
         "--reference-font",
         type=str,
-        default="C:/Windows/Fonts/arial.ttf",
-        help="Path to font file for reference characters (default: Arial for neutral style)"
+        default=REFERENCE_FONT,
+        help="Path to font file for reference characters (default: from .env or OS-detected)"
     )
     parser.add_argument(
         "--test-split",

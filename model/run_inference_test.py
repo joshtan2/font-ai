@@ -6,9 +6,12 @@ characters and saving results for visual inspection. Loads the model
 once and generates all samples in-process for efficiency.
 
 Usage:
-    cd C:\\Users\\Josh\\Documents\\Github\\font-ai\\model
+    cd <font-ai>/model
     python run_inference_test.py
     python run_inference_test.py --ckpt_step 6000  # Use a different checkpoint
+
+Configuration (paths, device, run name) is loaded from ../.env — copy
+.env.example to .env and edit before running.
 """
 
 import os
@@ -18,8 +21,11 @@ import time
 from pathlib import Path
 from PIL import Image
 
+# Load repo-level config (reads ../.env if present)
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from config import FONTDIFFUSER_DIR, FONT_CATEGORY, CKPT_BASE, DEFAULT_CKPT_STEP, CUDA_DEVICE
+
 # Add FontDiffuser to path
-FONTDIFFUSER_DIR = Path("C:/Users/Josh/Documents/Github/FontDiffuser")
 sys.path.insert(0, str(FONTDIFFUSER_DIR))
 
 import torch
@@ -34,9 +40,8 @@ from src import (FontDiffuserDPMPipeline,
                  build_style_encoder)
 
 # === Configuration ===
-TEST_DATA_DIR = Path(__file__).parent / "test_data" / "sans-serif"
+TEST_DATA_DIR = Path(__file__).parent / "test_data" / FONT_CATEGORY
 OUTPUT_BASE = Path(__file__).parent / "inference_output"
-CKPT_BASE = FONTDIFFUSER_DIR / "outputs" / "font-ai" / "sans-serif_phase1_v3"
 
 # Test fonts — auto-discovered from test_data, or override with a subset
 TEST_FONTS = sorted([
@@ -88,7 +93,7 @@ def build_args(ckpt_dir: str):
     parser.add_argument("--style_image_path", type=str, default=None)
     parser.add_argument("--save_image", action="store_true")
     parser.add_argument("--save_image_dir", type=str, default=None)
-    parser.add_argument("--device", type=str, default="cuda:0")
+    parser.add_argument("--device", type=str, default=CUDA_DEVICE)
     parser.add_argument("--ttf_path", type=str, default="ttf/KaiXinSongA.ttf")
 
     args = parser.parse_args([
@@ -185,8 +190,8 @@ def save_image(image, save_path):
 
 def main():
     parser = argparse.ArgumentParser(description="Batch inference test")
-    parser.add_argument("--ckpt_step", type=int, default=6000,
-                        help="Checkpoint step to use (default: 6000)")
+    parser.add_argument("--ckpt_step", type=int, default=DEFAULT_CKPT_STEP,
+                        help=f"Checkpoint step to use (default: {DEFAULT_CKPT_STEP})")
     cli_args = parser.parse_args()
 
     ckpt_dir = CKPT_BASE / f"global_step_{cli_args.ckpt_step}"

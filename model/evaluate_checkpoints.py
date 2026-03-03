@@ -6,10 +6,13 @@ Produces a score table across all available checkpoints so you can
 pick the best one for Phase 2 training.
 
 Usage:
-    cd C:\\Users\\Josh\\Documents\\Github\\font-ai\\model
+    cd <font-ai>/model
     python evaluate_checkpoints.py
     python evaluate_checkpoints.py --max-fonts 10    # Fewer fonts = faster
     python evaluate_checkpoints.py --steps 10000 20000 30000  # Specific checkpoints only
+
+Configuration (paths, device, run name) is loaded from ../.env — copy
+.env.example to .env and edit before running.
 """
 
 import os
@@ -21,8 +24,11 @@ from pathlib import Path
 from PIL import Image
 import numpy as np
 
+# Load repo-level config (reads ../.env if present)
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from config import FONTDIFFUSER_DIR, FONT_CATEGORY, CKPT_BASE as _CKPT_BASE_DEFAULT, CUDA_DEVICE
+
 # Add FontDiffuser to path
-FONTDIFFUSER_DIR = Path("C:/Users/Josh/Documents/Github/FontDiffuser")
 sys.path.insert(0, str(FONTDIFFUSER_DIR))
 
 import torch
@@ -37,8 +43,8 @@ from src import (FontDiffuserDPMPipeline,
                  build_style_encoder)
 
 # === Configuration ===
-TEST_DATA_DIR = Path(__file__).parent / "test_data" / "sans-serif"
-CKPT_BASE = FONTDIFFUSER_DIR / "outputs" / "font-ai" / "sans-serif_phase1_v3"
+TEST_DATA_DIR = Path(__file__).parent / "test_data" / FONT_CATEGORY
+CKPT_BASE = _CKPT_BASE_DEFAULT
 RESULTS_DIR = Path(__file__).parent / "eval_results"
 
 # Characters to evaluate
@@ -117,7 +123,7 @@ def build_args(ckpt_dir: str):
     parser.add_argument("--style_image_path", type=str, default=None)
     parser.add_argument("--save_image", action="store_true")
     parser.add_argument("--save_image_dir", type=str, default=None)
-    parser.add_argument("--device", type=str, default="cuda:0")
+    parser.add_argument("--device", type=str, default=CUDA_DEVICE)
     parser.add_argument("--ttf_path", type=str, default="ttf/KaiXinSongA.ttf")
 
     args = parser.parse_args([

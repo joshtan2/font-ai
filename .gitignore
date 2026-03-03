@@ -1,3 +1,6 @@
+# Environment / local config (copy .env.example → .env to customise)
+.env
+
 # Python
 __pycache__/
 *.py[cod]
